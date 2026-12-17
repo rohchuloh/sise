@@ -9,10 +9,10 @@ BASE=os.environ.get('SITE_URL','https://sise.rohchuloh.com').rstrip('/')
 GU='11740'  # 강동구
 API={'trade':'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev',
      'rent':'https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent'}
-# 주소, 화면 이름, 법정동, 이름에 들어갈 말, 제외할 말, 개월
-APTS=[('samsung','성내삼성','성내동','삼성',None,12),('hanyang','올림픽파크한양수자인','성내동','한양수자인',None,12),
-      ('palace','래미안강동팰리스','천호동','강동팰리스',None,12),('kolon','코오롱1차','성내동','코오롱','2차|2$',36),
-      ('epyeon','e편한세상1차','성내동','편한세상','2차|2$',36)]
+# 주소, 화면 이름, 법정동, 국토부 자료의 정확한 단지 이름, 개월
+APTS=[('samsung','성내삼성','성내동','성내동삼성아파트',12),('hanyang','올림픽파크한양수자인','성내동','올림픽파크한양수자인',12),
+      ('palace','래미안강동팰리스','천호동','래미안강동팰리스',12),('kolon','코오롱1차','성내동','코오롱(1차)',36),
+      ('epyeon','e편한세상1차','성내동','성내1차e-편한세상',36)]
 
 def months(n):
     y,m=NOW.year,NOW.month
@@ -42,12 +42,11 @@ def won(n):
     a,b=divmod(n,10000); return ' '.join(x for x in(f'{a}억' if a else '',f'{b:,}만' if b else '') if x) or '0'
 def match(r):
     nm=re.sub(r'\s','',r.get('aptNm',''))
-    for k,_,dong,inc,exc,_m in APTS:
-        if r.get('umdNm')==dong and inc in nm and not(exc and re.search(exc,nm)): return k
+    return next((a[0] for a in APTS if r.get('umdNm')==a[2] and nm==a[3]),None)
 
 def collect():
-    deals=[]; names={}; near=set(); keep={a[0]:set(months(a[5])) for a in APTS}
-    for ym in months(max(a[5] for a in APTS)):
+    deals=[]; names={}; near=set(); keep={a[0]:set(months(a[4])) for a in APTS}
+    for ym in months(max(a[4] for a in APTS)):
         for kind in API:
             for r in fetch(kind,ym):
                 if r.get('umdNm') in('성내동','천호동'): near.add((r['umdNm'],r.get('aptNm','')))
@@ -98,7 +97,7 @@ def main():
     every=[d for d in deals if d['date'][:7].replace('.','') in set(months(12))]
     (OUT/'index.html').write_text(page('all','전체',12,every,say.get('all','')),'utf-8')
     for a in APTS:
-        (OUT/a[0]).mkdir(exist_ok=True); (OUT/a[0]/'index.html').write_text(page(a[0],a[1],a[5],deals,say.get(a[0],'')),'utf-8')
+        (OUT/a[0]).mkdir(exist_ok=True); (OUT/a[0]/'index.html').write_text(page(a[0],a[1],a[4],deals,say.get(a[0],'')),'utf-8')
     urls=[BASE+'/']+[f'{BASE}/{a[0]}/' for a in APTS]
     (OUT/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(f'<url><loc>{u}</loc><lastmod>{NOW:%Y-%m-%d}</lastmod></url>' for u in urls)+'</urlset>','utf-8')
     (OUT/'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n'); print('거래',len(deals),'건으로 페이지 6개를 만들었습니다.')
