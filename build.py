@@ -40,28 +40,41 @@ def fetch(kind,ym):
 num=lambda s:int((s or '0').replace(',','') or 0)
 def won(n):
     a,b=divmod(n,10000); return ' '.join(x for x in(f'{a}억' if a else '',f'{b:,}만' if b else '') if x) or '0'
-def match(r):
-    nm=re.sub(r'\s','',r.get('aptNm',''))
-    return next((a[0] for a in APTS if r.get('umdNm')==a[2] and nm==a[3]),None)
+def clean(x): return re.sub(r'\s','',x or '')
 
 def collect():
-    deals=[]; names={}; near=set(); keep={a[0]:set(months(a[4])) for a in APTS}
-    for ym in months(max(a[4] for a in APTS)):
-        for kind in API:
-            for r in fetch(kind,ym):
-                if r.get('umdNm') in('성내동','천호동'): near.add((r['umdNm'],r.get('aptNm','')))
-                k=match(r)
-                if not k: continue
-                names.setdefault(k,set()).add(r['aptNm'])
-                if r.get('cdealType')=='O' or ym not in keep[k]: continue
-                mon=num(r.get('monthlyRent')); t='매매' if kind=='trade' else '월세' if mon else '전세'
-                p=won(num(r.get('dealAmount') if kind=='trade' else r.get('deposit')))
-                deals.append(dict(k=k,t=t,area=float(r['excluUseAr']),floor=r.get('floor',''),price=f'{p} / {mon:,}만' if mon else p,
-                    date=f"{r['dealYear']}.{int(r['dealMonth']):02d}.{int(r['dealDay']):02d}",direct=r.get('dealingGbn')=='직거래'))
-    print('찾은 단지 이름:',{a[1]:sorted(names.get(a[0],[])) for a in APTS})
-    bad=[a[1] for a in APTS if len(names.get(a[0],[]))!=1]
-    if bad:
-        print('성내동·천호동 전체 이름:',sorted(near)); sys.exit('이름을 확인해야 하는 단지: '+', '.join(bad))
+    rows=[(kind,ym,r) for ym in months(max(a[4] for a in APTS)) for kind in API for r in fetch(kind,ym)]
+    byname={(a[2],a[3]):a[0] for a in APTS}; lot={}; names={}; other={}
+    # 전월세 자료는 이름이 다르게 적히기도 해서, 매매 자료에서 찾은 지번으로도 같은 단지를 찾는다
+    for kind,_,r in rows:
+        k=byname.get((r.get('umdNm'),clean(r.get('aptNm'))))
+        if k:
+            names.setdefault(k,set()).add(r['aptNm'])
+            if kind=='trade' and r.get('jibun'): lot[(r['umdNm'],r['jibun'])]=k
+    keep={a[0]:set(months(a[4])) for a in APTS}; deals=[]; seen=set()
+    for kind,ym,r in rows:
+        k=byname.get((r.get('umdNm'),clean(r.get('aptNm'))))
+        if not k:
+            k=lot.get((r.get('umdNm'),r.get('jibun')))
+            if k: other.setdefault(k,set()).add(f"{kind}:{r.get('aptNm')}")
+        if not k or r.get('cdealType')=='O' or ym not in keep[k]: continue
+        mon=num(r.get('monthlyRent')); t='매매' if kind=='trade' else '월세' if mon else '전세'
+        p=won(num(r.get('dealAmount') if kind=='trade' else r.get('deposit')))
+        d=dict(k=k,t=t,area=float(r['excluUseAr']),floor=r.get('floor',''),price=f'{p} / {mon:,}만' if mon else p,
+            date=f"{r['dealYear']}.{int(r['dealMonth']):02d}.{int(r['dealDay']):02d}",direct=r.get('dealingGbn')=='직거래')
+        if t=='매매':  # 단지·면적·층·금액·날짜가 모두 같은 매매는 한 번만 보여준다
+            same=(k,d['area'],d['floor'],p,d['date'])
+            if same in seen: continue
+            seen.add(same)
+        deals.append(d)
+    nm={a[0]:a[1] for a in APTS}
+    log=['찾은 단지 이름: '+str({nm[k]:sorted(v) for k,v in names.items()}),'지번: '+str({f'{u} {j}':nm[k] for (u,j),k in lot.items()}),
+         '지번으로 더 찾은 이름: '+str({nm[k]:sorted(v) for k,v in other.items()}),
+         '삼성이 들어간 전월세: '+str(sorted({(r.get('umdNm',''),r.get('jibun',''),r.get('aptNm','')) for kind,_,r in rows if kind=='rent' and '삼성' in r.get('aptNm','')})),
+         '건수: '+str({f'{nm[k]} {t}':sum(d['k']==k and d['t']==t for d in deals) for k in nm for t in('매매','전세','월세')})]
+    OUT.mkdir(exist_ok=True); (OUT/'check.txt').write_text('\n'.join(log),'utf-8'); print('\n'.join(log))
+    bad=[a[1] for a in APTS if a[0] not in names]
+    if bad: sys.exit('이름을 확인해야 하는 단지: '+', '.join(bad))
     return sorted(deals,key=lambda d:d['date'],reverse=True)
 
 def table(rows,t,all_):
