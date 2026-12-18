@@ -6,23 +6,107 @@ on:
 permissions: {contents: write, pages: write, id-token: write}
 concurrency: {group: sise}
 jobs:
-  update:
+  try1:
     runs-on: ubuntu-latest
+    outputs: {ok: '${{ steps.make.outputs.ok }}'}
     steps:
       - uses: actions/checkout@v4
-      - run: python3 build.py
+      - id: make
+        run: if python3 build.py; then echo ok=yes >> $GITHUB_OUTPUT; fi
         env: {DATA_KEY: '${{ secrets.DATA_KEY }}'}
-      - run: |
+      - if: steps.make.outputs.ok == 'yes'
+        run: |
           git config user.name sise-bot
           git config user.email sise-bot@users.noreply.github.com
-          git add docs && (git diff --cached --quiet || (git commit -m "시세 갱신" && git push))
-      - uses: actions/upload-pages-artifact@v3
+          git add docs
+          git diff --cached --quiet || (git commit -m "시세 갱신" && git push)
+      - if: steps.make.outputs.ok == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with: {path: docs}
+  try2:
+    needs: [try1]
+    if: always() && needs.try1.outputs.ok != 'yes'
+    runs-on: ubuntu-latest
+    outputs: {ok: '${{ steps.make.outputs.ok }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - id: make
+        run: if python3 build.py; then echo ok=yes >> $GITHUB_OUTPUT; fi
+        env: {DATA_KEY: '${{ secrets.DATA_KEY }}'}
+      - if: steps.make.outputs.ok == 'yes'
+        run: |
+          git config user.name sise-bot
+          git config user.email sise-bot@users.noreply.github.com
+          git add docs
+          git diff --cached --quiet || (git commit -m "시세 갱신" && git push)
+      - if: steps.make.outputs.ok == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with: {path: docs}
+  try3:
+    needs: [try1, try2]
+    if: always() && needs.try1.outputs.ok != 'yes' && needs.try2.outputs.ok != 'yes'
+    runs-on: ubuntu-latest
+    outputs: {ok: '${{ steps.make.outputs.ok }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - id: make
+        run: if python3 build.py; then echo ok=yes >> $GITHUB_OUTPUT; fi
+        env: {DATA_KEY: '${{ secrets.DATA_KEY }}'}
+      - if: steps.make.outputs.ok == 'yes'
+        run: |
+          git config user.name sise-bot
+          git config user.email sise-bot@users.noreply.github.com
+          git add docs
+          git diff --cached --quiet || (git commit -m "시세 갱신" && git push)
+      - if: steps.make.outputs.ok == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with: {path: docs}
+  try4:
+    needs: [try1, try2, try3]
+    if: always() && needs.try1.outputs.ok != 'yes' && needs.try2.outputs.ok != 'yes' && needs.try3.outputs.ok != 'yes'
+    runs-on: ubuntu-latest
+    outputs: {ok: '${{ steps.make.outputs.ok }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - id: make
+        run: if python3 build.py; then echo ok=yes >> $GITHUB_OUTPUT; fi
+        env: {DATA_KEY: '${{ secrets.DATA_KEY }}'}
+      - if: steps.make.outputs.ok == 'yes'
+        run: |
+          git config user.name sise-bot
+          git config user.email sise-bot@users.noreply.github.com
+          git add docs
+          git diff --cached --quiet || (git commit -m "시세 갱신" && git push)
+      - if: steps.make.outputs.ok == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with: {path: docs}
+  try5:
+    needs: [try1, try2, try3, try4]
+    if: always() && needs.try1.outputs.ok != 'yes' && needs.try2.outputs.ok != 'yes' && needs.try3.outputs.ok != 'yes' && needs.try4.outputs.ok != 'yes'
+    runs-on: ubuntu-latest
+    outputs: {ok: '${{ steps.make.outputs.ok }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - id: make
+        run: if python3 build.py; then echo ok=yes >> $GITHUB_OUTPUT; fi
+        env: {DATA_KEY: '${{ secrets.DATA_KEY }}'}
+      - if: steps.make.outputs.ok == 'yes'
+        run: |
+          git config user.name sise-bot
+          git config user.email sise-bot@users.noreply.github.com
+          git add docs
+          git diff --cached --quiet || (git commit -m "시세 갱신" && git push)
+      - if: steps.make.outputs.ok == 'yes'
+        uses: actions/upload-pages-artifact@v3
         with: {path: docs}
   deploy:
-    needs: update
+    needs: [try1, try2, try3, try4, try5]
+    if: always()
     runs-on: ubuntu-latest
     environment: {name: github-pages}
     steps:
+      - if: "!contains(needs.*.outputs.ok, 'yes')"
+        run: echo "::error::컴퓨터 5대 모두 국토부 자료를 받지 못했습니다. 전날 페이지를 유지합니다." && exit 1
       - id: first
         uses: actions/deploy-pages@v4
         continue-on-error: true
