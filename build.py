@@ -20,18 +20,24 @@ def months(n):
         yield f'{y}{m:02d}'; m-=1
         if m==0:y,m=y-1,12
 
-def fetch(kind,ym):
+# 국토부 서버가 잠깐 멈추는 날이 있어, 간격을 늘려 가며 다시 시도한다
+WAITS=[10,30,60,180,300,600,0]
+class Miss(Exception): pass
+
+def fetch(kind,ym,waits=WAITS):
     key=urllib.parse.unquote(os.environ['DATA_KEY'].strip()); rows=[]; page=1
     while True:
         q=urllib.parse.urlencode({'serviceKey':key,'LAWD_CD':GU,'DEAL_YMD':ym,'pageNo':page,'numOfRows':1000})
-        for t in range(3):
+        for t,wait in enumerate(waits):
             try:
-                root=ET.fromstring(urllib.request.urlopen(API[kind]+'?'+q,timeout=40).read()); break
-            except Exception as x:
-                if t==2: sys.exit(f'{kind} {ym} 자료를 받지 못했습니다: {type(x).__name__} {getattr(x,"code","")}')
-                time.sleep(3*(t+1))
-        code=(root.findtext('.//resultCode') or '').strip()
-        if code not in('00','000'): sys.exit(f'{kind} {ym} 국토부 응답 오류: {code or "코드 없음"} {root.findtext(".//returnAuthMsg") or root.findtext(".//resultMsg") or ""}')
+                root=ET.fromstring(urllib.request.urlopen(API[kind]+'?'+q,timeout=60).read())
+                code=(root.findtext('.//resultCode') or '').strip()
+                if code in('00','000'): break
+                why=f'국토부 응답 오류 {code} {root.findtext(".//returnAuthMsg") or root.findtext(".//resultMsg") or ""}'
+            except Exception as x: why=f'{type(x).__name__} {getattr(x,"code","")}'
+            print(f'{kind} {ym} {t+1}번째 실패: {why}',flush=True)
+            if t==len(waits)-1: raise Miss(f'{kind} {ym} 자료를 받지 못했습니다: {why}')
+            time.sleep(wait)
         items=[{c.tag:(c.text or '').strip() for c in i} for i in root.iter('item')]
         rows+=items
         if not items or len(rows)>=int(root.findtext('.//totalCount') or 0): return rows
@@ -42,8 +48,30 @@ def won(n):
     a,b=divmod(n,10000); return ' '.join(x for x in(f'{a}억' if a else '',f'{b:,}만' if b else '') if x) or '0'
 def clean(x): return re.sub(r'\s','',x or '')
 
+LOTS={('성내동','590'),('성내동','606'),('천호동','571'),('성내동','196-8'),('성내동','598')}
+KEEP=('umdNm','aptNm','jibun','excluUseAr','floor','dealYear','dealMonth','dealDay','dealAmount','cdealType','dealingGbn','deposit','monthlyRent')
+
+def load():
+    """최근 4개월은 매일 새로 받고, 그 전 자료는 저장해 둔 것을 쓰면서 하루 2개월씩 돌아가며 다시 확인한다"""
+    f=OUT/'cache.json'; old=json.loads(f.read_text('utf-8')) if f.exists() else {}
+    ids=[(kind,ym) for ym in months(max(a[4] for a in APTS)) for kind in API]; recent=set(months(4)); today=f'{NOW:%Y-%m-%d}'
+    names={(a[2],a[3]) for a in APTS}
+    stale=sorted((i for i in ids if i[1] not in recent and '-'.join(i) in old),key=lambda i:old['-'.join(i)]['at'])[:4]
+    new={}
+    for i in ids:
+        k='-'.join(i); have=old.get(k); must=i[1] in recent or not have
+        if must or i in stale:
+            try:
+                rows=[{c:r[c] for c in KEEP if r.get(c)} for r in fetch(*i,WAITS if must else [0]) if (r.get('umdNm'),r.get('jibun')) in LOTS or (r.get('umdNm'),clean(r.get('aptNm'))) in names]
+                new[k]={'at':today,'rows':rows}; continue
+            except Miss as x:
+                if must: print(f'::error::{x}'); sys.exit(1)
+        new[k]=have
+    OUT.mkdir(exist_ok=True); f.write_text(json.dumps(new,ensure_ascii=False,separators=(',',':')),'utf-8')
+    return [(i[0],i[1],r) for i in ids for r in new['-'.join(i)]['rows']]
+
 def collect():
-    rows=[(kind,ym,r) for ym in months(max(a[4] for a in APTS)) for kind in API for r in fetch(kind,ym)]
+    rows=load()
     byname={(a[2],a[3]):a[0] for a in APTS}; lot={}; names={}; other={}
     # 전월세 자료는 이름이 다르게 적히기도 해서, 매매 자료에서 찾은 지번으로도 같은 단지를 찾는다
     for kind,_,r in rows:
@@ -70,11 +98,10 @@ def collect():
     nm={a[0]:a[1] for a in APTS}
     log=['찾은 단지 이름: '+str({nm[k]:sorted(v) for k,v in names.items()}),'지번: '+str({f'{u} {j}':nm[k] for (u,j),k in lot.items()}),
          '지번으로 더 찾은 이름: '+str({nm[k]:sorted(v) for k,v in other.items()}),
-         '삼성이 들어간 전월세: '+str(sorted({(r.get('umdNm',''),r.get('jibun',''),r.get('aptNm','')) for kind,_,r in rows if kind=='rent' and '삼성' in r.get('aptNm','')})),
          '건수: '+str({f'{nm[k]} {t}':sum(d['k']==k and d['t']==t for d in deals) for k in nm for t in('매매','전세','월세')})]
     OUT.mkdir(exist_ok=True); (OUT/'check.txt').write_text('\n'.join(log),'utf-8'); print('\n'.join(log))
     bad=[a[1] for a in APTS if a[0] not in names]
-    if bad: sys.exit('이름을 확인해야 하는 단지: '+', '.join(bad))
+    if bad: print('::error::이름을 확인해야 하는 단지: '+', '.join(bad)); sys.exit(1)
     return sorted(deals,key=lambda d:d['date'],reverse=True)
 
 def table(rows,t,all_):
@@ -111,6 +138,12 @@ def main():
     (OUT/'index.html').write_text(page('all','전체',12,every,say.get('all','')),'utf-8')
     for a in APTS:
         (OUT/a[0]).mkdir(exist_ok=True); (OUT/a[0]/'index.html').write_text(page(a[0],a[1],a[4],deals,say.get(a[0],'')),'utf-8')
+    half=set(months(6)); top=[]
+    for a in APTS:  # 홈페이지 첫 화면용: 단지마다 최근 매매 1건, 6개월 안의 것만
+        d=next((d for d in deals if d['k']==a[0] and d['t']=='매매' and not d['direct'] and d['date'][:7].replace('.','') in half),None)
+        if d: top.append(dict(id=a[0],name=a[1],area=d['area'],price=d['price'],date=d['date']))
+    top.sort(key=lambda d:d['date'],reverse=True)
+    (OUT/'latest.json').write_text(json.dumps(dict(updated=f'{NOW:%Y-%m-%d}',rows=top),ensure_ascii=False),'utf-8')
     urls=[BASE+'/']+[f'{BASE}/{a[0]}/' for a in APTS]
     (OUT/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(f'<url><loc>{u}</loc><lastmod>{NOW:%Y-%m-%d}</lastmod></url>' for u in urls)+'</urlset>','utf-8')
     (OUT/'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n'); print('거래',len(deals),'건으로 페이지 6개를 만들었습니다.')
