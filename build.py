@@ -136,9 +136,9 @@ def page(k,name,m,deals,say):
 <meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:url" content="{url}">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css"><link rel="stylesheet" href="{up}style.css"></head><body>
 <header class="hd"><div class="in"><div class="top"><b><a href="https://www.rohchuloh.com/">청년공인중개사사무소 강동점</a></b><a href="tel:0225547114">02-554-7114</a></div>
-<div class="hero"><h1>{"성내동·강동역<br>아파트 실거래가" if all_ else e(name)+"<br>실거래가"}</h1><p>{NOW:%Y년 %-m월 %-d일} 국토교통부 자료로 확인했습니다.</p></div><nav class="tabs" aria-label="단지 선택">{tabs}</nav></div></header>
+<div class="hero"><a class="btn o" style="min-height:44px;padding:0 18px;margin-bottom:24px;border-radius:99px" href="https://www.rohchuloh.com/">← 홈페이지로</a><h1>{"성내동·강동역<br>아파트 실거래가" if all_ else e(name)+"<br>실거래가"}</h1><p>{NOW:%Y년 %-m월 %-d일} 국토교통부 자료로 확인했습니다.</p></div><nav class="tabs" aria-label="단지 선택">{tabs}</nav></div></header>
 <main><section class="main in">{body}<p class="src">출처: 국토교통부 실거래가 공개시스템. 계약 후 30일 안에 신고하므로 최근 거래는 늦게 나타날 수 있고, 같은 평형도 동·층·향에 따라 가격이 다릅니다. 해제된 거래는 제외합니다.</p></section>{note}
-<section class="cta"><div class="in"><div><h2>{"우리 집은 지금 얼마일까요?" if all_ else e(name)+", 지금 내놓으면 얼마일까요?"}</h2><p>이름 석 자 겁니다. 노철오가 직접 상담합니다.</p></div><div class="bs"><a class="btn" href="https://www.rohchuloh.com/#consult-list">우리 집 내놓기</a><a class="btn o" href="https://pf.kakao.com/_dEyqC/chat">카카오톡 상담</a></div></div></section></main>
+<section class="cta"><div class="in"><div><h2>{"우리 집은 지금 얼마일까요?" if all_ else e(name)+", 지금 내놓으면 얼마일까요?"}</h2><p>이름 석 자 겁니다. 노철오가 직접 상담합니다.</p></div><div class="bs"><a class="btn" href="https://www.rohchuloh.com/#consult-list">우리 집 내놓기</a><a class="btn o" href="https://pf.kakao.com/_dEyqC/chat">카카오톡 상담</a><a class="btn o" href="https://www.rohchuloh.com/">홈페이지로</a></div></div></section></main>
 <footer><div class="in">청년공인중개사사무소 강동점 · 대표 노철오 · 등록번호 11740-2017-00256<br>서울시 강동구 성내동 196-8, 코오롱상가 103호 · 02-554-7114</div></footer></body></html>'''
 
 def main():
@@ -148,12 +148,12 @@ def main():
     (OUT/'index.html').write_text(page('all','전체',12,every,say.get('all','')),'utf-8')
     for a in APTS:
         (OUT/a[0]).mkdir(exist_ok=True); (OUT/a[0]/'index.html').write_text(page(a[0],a[1],a[4],deals,say.get(a[0],'')),'utf-8')
-    half=set(months(6)); top=[]
-    for a in APTS:  # 홈페이지 첫 화면용: 단지마다 최근 매매 1건, 6개월 안의 것만
-        d=next((d for d in deals if d['k']==a[0] and d['t']=='매매' and not d['direct'] and d['date'][:7].replace('.','') in half),None)
+    top=[]
+    for a in APTS:  # 홈페이지 첫 화면용: 단지마다 최근 매매 1건
+        d=next((d for d in deals if d['k']==a[0] and d['t']=='매매' and not d['direct']),None)
         if d: top.append(dict(id=a[0],name=a[1],area=d['area'],price=d['price'],date=d['date']))
     top.sort(key=lambda d:d['date'],reverse=True)
-    (OUT/'latest.json').write_text(json.dumps(dict(updated=f'{NOW:%Y-%m-%d}',rows=top),ensure_ascii=False),'utf-8')
+    (OUT/'latest.json').write_text(json.dumps(dict(updated=f'{NOW:%Y-%m-%d}',rows=top[:7]),ensure_ascii=False),'utf-8')
     urls=[BASE+'/']+[f'{BASE}/{a[0]}/' for a in APTS]
     (OUT/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(f'<url><loc>{u}</loc><lastmod>{NOW:%Y-%m-%d}</lastmod></url>' for u in urls)+'</urlset>','utf-8')
     (OUT/'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n'); print('거래',len(deals),'건으로 페이지',len(APTS)+1,'개를 만들었습니다.')
