@@ -1,5 +1,5 @@
 """국토교통부 실거래가를 받아 docs/ 에 시세 페이지를 만든다. 인증키는 환경변수 DATA_KEY 로만 받는다."""
-import os,sys,json,re,time,shutil,urllib.request,urllib.parse
+import os,sys,json,re,time,shutil,socket,urllib.request,urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime,timezone,timedelta
 from html import escape as e
@@ -12,6 +12,7 @@ API={'trade':'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSData
 # 주소, 화면 이름, 법정동, 국토부 자료의 정확한 단지 이름, 개월
 APTS=[('samsung','성내삼성','성내동','성내동삼성아파트',12),('hanyang','올림픽파크한양수자인','성내동','올림픽파크한양수자인',12),
       ('palace','래미안강동팰리스','천호동','래미안강동팰리스',12),('kolon','코오롱1차','성내동','코오롱(1차)',36),
+      ('cheonhosamsung','천호삼성','천호동','천호동삼성아파트',12),('taeyoung','천호태영','천호동','천호태영아파트',12),
       ('epyeon','e편한세상1차','성내동','성내1차e-편한세상',36)]
 
 def months(n):
@@ -20,8 +21,8 @@ def months(n):
         yield f'{y}{m:02d}'; m-=1
         if m==0:y,m=y-1,12
 
-# 국토부 서버가 잠깐 멈추는 날이 있어, 간격을 늘려 가며 다시 시도한다
-WAITS=[10,30,60,180,300,600,0]
+# 잠깐 끊기면 다시 시도한다. 이 컴퓨터의 연결이 아예 막혔으면 probe()에서 바로 끝내고 다른 컴퓨터가 이어받는다
+WAITS=[5,20,60,0]
 class Miss(Exception): pass
 
 def fetch(kind,ym,waits=WAITS):
@@ -48,14 +49,23 @@ def won(n):
     a,b=divmod(n,10000); return ' '.join(x for x in(f'{a}억' if a else '',f'{b:,}만' if b else '') if x) or '0'
 def clean(x): return re.sub(r'\s','',x or '')
 
-LOTS={('성내동','590'),('성내동','606'),('천호동','571'),('성내동','196-8'),('성내동','598')}
+LOTS={('성내동','590'),('성내동','606'),('천호동','571'),('성내동','196-8'),('성내동','598'),('천호동','528')}
 KEEP=('umdNm','aptNm','jibun','excluUseAr','floor','dealYear','dealMonth','dealDay','dealAmount','cdealType','dealingGbn','deposit','monthlyRent')
+
+def probe():
+    for t in range(3):
+        try:
+            socket.create_connection(('apis.data.go.kr',443),timeout=10).close(); return
+        except OSError as x: why=type(x).__name__
+        time.sleep(3)
+    print(f'::warning::이 컴퓨터에서는 국토부 서버에 연결되지 않습니다({why}). 다른 컴퓨터로 넘깁니다.'); sys.exit(1)
 
 def load():
     """최근 4개월은 매일 새로 받고, 그 전 자료는 저장해 둔 것을 쓰면서 하루 2개월씩 돌아가며 다시 확인한다"""
     f=OUT/'cache.json'; old=json.loads(f.read_text('utf-8')) if f.exists() else {}
     ids=[(kind,ym) for ym in months(max(a[4] for a in APTS)) for kind in API]; recent=set(months(4)); today=f'{NOW:%Y-%m-%d}'
-    names={(a[2],a[3]) for a in APTS}
+    names={(a[2],a[3]) for a in APTS}; sig=sorted(a[0] for a in APTS)  # 단지를 추가하면 지난 자료도 다시 받는다
+    old={k:v for k,v in old.items() if v.get('n')==sig}
     stale=sorted((i for i in ids if i[1] not in recent and '-'.join(i) in old),key=lambda i:old['-'.join(i)]['at'])[:4]
     new={}
     for i in ids:
@@ -63,15 +73,15 @@ def load():
         if must or i in stale:
             try:
                 rows=[{c:r[c] for c in KEEP if r.get(c)} for r in fetch(*i,WAITS if must else [0]) if (r.get('umdNm'),r.get('jibun')) in LOTS or (r.get('umdNm'),clean(r.get('aptNm'))) in names]
-                new[k]={'at':today,'rows':rows}; continue
+                new[k]={'at':today,'n':sig,'rows':rows}; continue
             except Miss as x:
-                if must: print(f'::error::{x}'); sys.exit(1)
+                if must: print(f'::warning::{x}'); sys.exit(1)
         new[k]=have
     OUT.mkdir(exist_ok=True); f.write_text(json.dumps(new,ensure_ascii=False,separators=(',',':')),'utf-8')
     return [(i[0],i[1],r) for i in ids for r in new['-'.join(i)]['rows']]
 
 def collect():
-    rows=load()
+    probe(); rows=load()
     byname={(a[2],a[3]):a[0] for a in APTS}; lot={}; names={}; other={}
     # 전월세 자료는 이름이 다르게 적히기도 해서, 매매 자료에서 찾은 지번으로도 같은 단지를 찾는다
     for kind,_,r in rows:
@@ -146,5 +156,5 @@ def main():
     (OUT/'latest.json').write_text(json.dumps(dict(updated=f'{NOW:%Y-%m-%d}',rows=top),ensure_ascii=False),'utf-8')
     urls=[BASE+'/']+[f'{BASE}/{a[0]}/' for a in APTS]
     (OUT/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(f'<url><loc>{u}</loc><lastmod>{NOW:%Y-%m-%d}</lastmod></url>' for u in urls)+'</urlset>','utf-8')
-    (OUT/'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n'); print('거래',len(deals),'건으로 페이지 6개를 만들었습니다.')
+    (OUT/'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n'); print('거래',len(deals),'건으로 페이지',len(APTS)+1,'개를 만들었습니다.')
 if __name__=='__main__': main()
