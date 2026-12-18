@@ -133,6 +133,7 @@ def page(k,name,m,deals,say):
     url=f'{BASE}/' if all_ else f'{BASE}/{k}/'
     return f'''<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} | 청년공인중개사사무소</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{url}">
+<meta name="naver-site-verification" content="eb9792d3f23b6f4752d60f4554ee47033720e25e">
 <meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:url" content="{url}">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css"><link rel="stylesheet" href="{up}style.css"></head><body>
 <header class="hd"><div class="in"><div class="top"><b><a href="https://www.rohchuloh.com/">청년공인중개사사무소 강동점</a></b><a href="tel:0225547114">02-554-7114</a></div>
